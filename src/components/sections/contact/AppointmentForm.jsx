@@ -15,7 +15,7 @@ import {
   CheckIcon,
   MessageSquareIcon,
 } from '../../icons/Icons'
-import { consultarHorariosDisponiveis } from '../../../services/agendamentosApi'
+import { consultarHorariosDisponiveis, criarAgendamento } from '../../../services/agendamentosApi'
 import { resolveDentistaId } from '../../../services/availabilityQuery'
 
 const MODE_OPTIONS = [
@@ -57,8 +57,11 @@ export function AppointmentForm({
   const [date, setDate] = useState('')
   const [time, setTime] = useState('09:30')
   const [notes, setNotes] = useState('')
-  const [consent, setConsent] = useState(true)
+  const [consent, setConsent] = useState(false)
   const [errors, setErrors] = useState({})
+  const [submitError, setSubmitError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [availabilityRefresh, setAvailabilityRefresh] = useState(0)
   const [availabilityState, setAvailabilityState] = useState({ key: '', horarios: [], error: '', loading: false })
 
   const minDate = useMemo(() => getMinSchedulableDate(), [])
@@ -117,7 +120,7 @@ export function AppointmentForm({
       })
 
     return () => controller.abort()
-  }, [availabilityKey, date, selectedDentistaId, selectedService?._id])
+  }, [availabilityKey, availabilityRefresh, date, selectedDentistaId, selectedService?._id])
 
   const serviceOptions = useMemo(
     () =>
@@ -177,26 +180,72 @@ export function AppointmentForm({
     return Object.keys(nextErrors).length === 0
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    if (submitting) return
     if (!validate()) return
 
-    const dentist = dentists.find((item) => item._id === selectedDentistaId)
+    setSubmitError('')
+    if (mode !== 'consulta') {
+      setSubmitError('O envio de mensagens ainda não está disponível. Use os contatos da clínica para falar com a equipe.')
+      return
+    }
 
-    onSubmittedChange({
-      mode,
-      protocol: `DO-${String(Math.floor(1000 + Math.random() * 9000))}`,
-      fullName: fullName.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      serviceName: selectedService?.nome ?? '',
-      durationMin: selectedService?.duracaoMin ?? 0,
-      dentistName: dentist ? dentist.nome : 'Atribuição automática',
-      date,
-      time: effectiveTime,
-      dentistId: dentist?._id ?? '',
-      notes: notes.trim(),
-    })
+    const selectedSlot = timeSlots.find((slot) => slot.value === effectiveTime)?.slot
+    if (!selectedSlot || availabilityLoading || availabilityError) {
+      setSubmitError('Atualize a disponibilidade e escolha um horário válido antes de solicitar o agendamento.')
+      return
+    }
+
+    const dentist = dentists.find((item) => item._id === selectedDentistaId)
+    const payload = {
+      procedimentoId: selectedService._id,
+      paciente: {
+        nome: fullName.trim(),
+        telefone: phone.trim(),
+        ...(email.trim() ? { email: email.trim() } : {}),
+      },
+      inicio: selectedSlot.inicio,
+      observacoes: notes.trim(),
+      consentimento: true,
+      ...(dentist ? { dentistaId: dentist._id } : {}),
+    }
+
+    setSubmitting(true)
+    try {
+      const booking = await criarAgendamento(payload)
+      if (!booking?._id || booking.status !== 'pendente') {
+        setSubmitError('A API não retornou uma confirmação pendente válida. Tente novamente ou fale com a clínica.')
+        return
+      }
+      const returnedDentist = dentists.find((item) => item._id === booking.dentistaId)
+      onSubmittedChange({
+        mode,
+        id: booking._id,
+        status: booking.status,
+        fullName: booking.paciente?.nome ?? fullName.trim(),
+        phone: booking.paciente?.telefone ?? phone.trim(),
+        serviceName: selectedService.nome,
+        durationMin: booking.duracaoMin ?? selectedService.duracaoMin,
+        dentistName: returnedDentist?.nome ?? (dentist?.nome ?? 'Atribuído pela clínica'),
+        date,
+        time: effectiveTime,
+      })
+    } catch (error) {
+      if (error.status === 409) {
+        setSubmitError('Esse horário acabou de ficar indisponível. Consulte novamente e escolha outro horário.')
+        setAvailabilityState({ key: '', horarios: [], error: '', loading: false })
+        setAvailabilityRefresh((current) => current + 1)
+      } else if (error.status === 400 || error.status === 404) {
+        setSubmitError(`Não foi possível criar o agendamento: ${error.message}`)
+      } else if (error.status) {
+        setSubmitError(`A solicitação falhou (${error.status}): ${error.message}`)
+      } else {
+        setSubmitError('Não foi possível conectar à clínica. Verifique sua conexão e tente novamente.')
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const handleReset = () => {
@@ -215,7 +264,7 @@ export function AppointmentForm({
 
         <div className="flex flex-col gap-[6px]">
           <span className="text-[12px] font-medium tracking-[0.06em] uppercase text-accent-deep">
-            SOLICITAÇÃO REGISTRADA · {submitted.protocol}
+            SOLICITAÇÃO REGISTRADA · {submitted.id}
           </span>
           <h3 className="text-[22px] font-medium tracking-[-0.02em] text-ink">
             {submitted.mode === 'consulta'
@@ -223,11 +272,9 @@ export function AppointmentForm({
               : 'Recebemos seu pedido de conversa!'}
           </h3>
           <p className="text-[14px] leading-[22px] text-ink-muted">
-            Este é um envio simulado do protótipo. No fluxo real, você receberá uma mensagem no WhatsApp{' '}
+            Seu pedido foi recebido. A equipe da clínica avaliará a solicitação para o telefone{' '}
             <strong className="font-semibold text-ink">{submitted.phone}</strong>{' '}
-            informando que a solicitação está{' '}
-            <strong className="font-semibold text-ink">aguardando aprovação</strong>{' '}
-            da clínica.
+            e poderá entrar em contato sobre a confirmação.
           </p>
         </div>
 
@@ -290,6 +337,7 @@ export function AppointmentForm({
         onChange={(nextMode) => {
           onModeChange(nextMode)
           setErrors({})
+          setAvailabilityState({ key: '', horarios: [], error: '', loading: false })
         }}
       />
 
@@ -445,9 +493,10 @@ export function AppointmentForm({
       />
 
       <div className="flex flex-col items-center w-full gap-[8px] pt-[2px]">
-        <Button type="submit" variant="primary" size="block">
+        {submitError && <p role="alert" className="w-full text-[13px] text-red-700">{submitError}</p>}
+        <Button type="submit" variant="primary" size="block" disabled={submitting}>
           <span>
-            {mode === 'consulta' ? 'Solicitar agendamento' : 'Enviar mensagem'}
+            {submitting ? 'Enviando solicitação...' : mode === 'consulta' ? 'Solicitar agendamento' : 'Enviar mensagem'}
           </span>
           <ArrowRightIcon size={16} />
         </Button>
