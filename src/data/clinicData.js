@@ -296,10 +296,18 @@ export function generateTimeSlots(durationMin = 30) {
  * Returns tomorrow's date in YYYY-MM-DD (or Monday if tomorrow is Sunday).
  */
 export function getMinSchedulableDate() {
-  const date = new Date()
-  date.setDate(date.getDate() + 1)
-  if (date.getDay() === 0) {
-    date.setDate(date.getDate() + 1)
-  }
-  return date.toISOString().split('T')[0]
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date()).map(({ type, value }) => [type, value]),
+  )
+  const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + 1))
+  if (date.getUTCDay() === 0) date.setUTCDate(date.getUTCDate() + 1)
+  const year = date.getUTCFullYear()
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }

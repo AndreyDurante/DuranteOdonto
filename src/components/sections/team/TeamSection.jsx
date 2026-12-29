@@ -1,27 +1,54 @@
 import { useState } from 'react'
-import { TEAM_MEMBERS } from '../../../data/clinicData'
 import { Container } from '../../ui/Container'
 import { Section } from '../../ui/Section'
 import { SectionHeader } from '../../ui/SectionHeader'
 import { ChevronLeftIcon, ChevronRightIcon } from '../../icons/Icons'
 import { DentistCard } from './DentistCard'
 
-export function TeamSection() {
+const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+
+function toTeamMember(dentist) {
+  const initials = dentist.nome
+    .replace(/^(Dra?\.\s*)/i, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase()
+  const shifts = (dentist.expediente ?? []).map(
+    ({ diaSemana, inicio, fim }) => `${WEEKDAYS[diaSemana]} ${inicio}–${fim}`,
+  )
+
+  return {
+    id: dentist._id,
+    initials,
+    name: dentist.nome,
+    cro: dentist.cro,
+    specialty: dentist.especialidades?.join(' · ') || 'Odontologia',
+    description: dentist.descricao,
+    schedule: shifts.length ? shifts.join(' · ') : 'Consulte a disponibilidade da agenda',
+  }
+}
+
+export function TeamSection({ dentists, loading, error, onRetry }) {
   const [activeIndex, setActiveIndex] = useState(0)
-  const total = TEAM_MEMBERS.length
+  const members = dentists.map(toTeamMember)
+  const total = members.length
+  const spotlightIndex = total ? activeIndex % total : 0
 
   const handlePrev = () => {
-    setActiveIndex((prev) => (prev - 1 + total) % total)
+    if (total) setActiveIndex((prev) => (prev - 1 + total) % total)
   }
 
   const handleNext = () => {
-    setActiveIndex((prev) => (prev + 1) % total)
+    if (total) setActiveIndex((prev) => (prev + 1) % total)
   }
 
   // Rotate array on desktop so carousel arrows smoothly cycle the spotlight
   const orderedMembers = [
-    ...TEAM_MEMBERS.slice(activeIndex),
-    ...TEAM_MEMBERS.slice(0, activeIndex),
+    ...members.slice(spotlightIndex),
+    ...members.slice(0, spotlightIndex),
   ]
 
   return (
@@ -53,20 +80,27 @@ export function TeamSection() {
           }
         />
 
-        {/* Desktop shows all 3 cards ordered by carousel rotation; mobile stacks cleanly */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[16px] lg:gap-[24px]">
-          {orderedMembers.map((member, idx) => (
-            <DentistCard
-              key={member.id}
-              member={member}
-              isHighlighted={idx === 0 && activeIndex !== 0}
-            />
-          ))}
-        </div>
+        {loading && <p role="status" className="text-[14px] text-ink-muted">Carregando equipe...</p>}
+        {!loading && error && (
+          <div role="alert" className="flex flex-col items-start gap-[8px] text-[14px] text-ink-muted">
+            <p>Não foi possível carregar a equipe de dentistas: {error}</p>
+            <button type="button" onClick={onRetry} className="cursor-pointer font-medium text-accent-deep underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Tentar novamente</button>
+          </div>
+        )}
+        {!loading && !error && members.length === 0 && (
+          <p role="status" className="text-[14px] text-ink-muted">Nenhum dentista está disponível no momento.</p>
+        )}
+        {!loading && !error && members.length > 0 && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[16px] lg:gap-[24px]">
+              {orderedMembers.map((member, idx) => (
+                <DentistCard key={member.id} member={member} isHighlighted={idx === 0 && spotlightIndex !== 0} />
+              ))}
+            </div>
 
         <div className="hidden lg:flex items-center justify-center gap-[8px]" role="tablist" aria-label="Indicadores do carrossel da equipe">
-          {TEAM_MEMBERS.map((member, idx) => {
-            const isActive = idx === activeIndex
+          {members.map((member, idx) => {
+            const isActive = idx === spotlightIndex
             return (
               <button
                 key={member.id}
@@ -81,7 +115,9 @@ export function TeamSection() {
               />
             )
           })}
-        </div>
+            </div>
+          </>
+        )}
       </Container>
     </Section>
   )

@@ -11,6 +11,14 @@ import { ContactInfoItem } from './ContactInfoItem'
 import { AppointmentForm } from './AppointmentForm'
 
 export function ContactSection({
+  procedures,
+  proceduresLoading,
+  proceduresError,
+  onRetryProcedures,
+  dentists,
+  dentistsLoading,
+  dentistsError,
+  onRetryDentists,
   mode,
   onModeChange,
   serviceId,
@@ -60,6 +68,14 @@ export function ContactSection({
         </div>
 
         <AppointmentForm
+          procedures={procedures}
+          proceduresLoading={proceduresLoading}
+          proceduresError={proceduresError}
+          onRetryProcedures={onRetryProcedures}
+          dentists={dentists}
+          dentistsLoading={dentistsLoading}
+          dentistsError={dentistsError}
+          onRetryDentists={onRetryDentists}
           mode={mode}
           onModeChange={onModeChange}
           serviceId={serviceId}

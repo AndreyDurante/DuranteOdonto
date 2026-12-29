@@ -207,6 +207,68 @@ test('consulta disponibilidade respeita duração, expediente, agendamentos e bl
   );
 });
 
+test('consulta disponibilidade filtra dentista, limita expediente à clínica e mantém o fuso de São Paulo', async () => {
+  const data = proximaDataPara(1);
+  const dentistaSelecionada = {
+    _id: idDentistaA,
+    nome: 'Dra. Ana',
+    cro: 'CRO-A',
+    expediente: [{ diaSemana: 1, inicio: '07:00', fim: '19:00' }],
+  };
+  let filtroConsultado;
+  await withServer(
+    [
+      [Procedimento, 'findOne', async () => ({ _id: idProcedimento, duracaoMin: 90, ativo: true })],
+      [Dentista, 'find', (filtro) => {
+        filtroConsultado = filtro;
+        return queryWithSort([dentistaSelecionada]);
+      }],
+      [Agendamento, 'find', () => queryWithSelect([])],
+      [Bloqueio, 'find', () => queryWithSelect([])],
+    ],
+    async (baseUrl) => {
+      const response = await fetch(
+        `${baseUrl}/api/agendamentos/disponiveis?data=${data}&procedimentoId=${idProcedimento}&dentistaId=${idDentistaA}`,
+      );
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(filtroConsultado._id, idDentistaA.toString());
+      assert.equal(body.horarios[0].inicio, `${data}T11:00:00.000Z`);
+      assert.equal(body.horarios.at(-1).inicio, `${data}T19:30:00.000Z`);
+      assert.ok(body.horarios.every((slot) => slot.dentistas.length === 1));
+    },
+  );
+});
+
+test('consulta disponibilidade rejeita hoje passado no fuso da clínica', async () => {
+  await withServer([], async (baseUrl) => {
+    const response = await fetch(
+      `${baseUrl}/api/agendamentos/disponiveis?data=2020-01-01&procedimentoId=${idProcedimento}`,
+    );
+    assert.equal(response.status, 400);
+  });
+});
+
+test('consulta disponibilidade nunca retorna domingo mesmo com expediente cadastrado', async () => {
+  const data = proximaDataPara(0);
+  await withServer(
+    [
+      [Procedimento, 'findOne', async () => ({ _id: idProcedimento, duracaoMin: 30, ativo: true })],
+      [Dentista, 'find', () => queryWithSort([{
+        _id: idDentistaA,
+        expediente: [{ diaSemana: 0, inicio: '08:00', fim: '18:00' }],
+      }])],
+    ],
+    async (baseUrl) => {
+      const response = await fetch(
+        `${baseUrl}/api/agendamentos/disponiveis?data=${data}&procedimentoId=${idProcedimento}`,
+      );
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).horarios, []);
+    },
+  );
+});
+
 test('consulta disponibilidade rejeita query inválida e dentista inativo', async () => {
   await withServer(
     [

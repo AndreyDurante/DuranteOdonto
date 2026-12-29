@@ -1,9 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   CLINIC_INFO,
-  PROCEDURES_CATALOG,
-  TEAM_MEMBERS,
-  generateTimeSlots,
   getMinSchedulableDate,
 } from '../../../data/clinicData'
 import { Button } from '../../ui/Button'
@@ -18,6 +15,8 @@ import {
   CheckIcon,
   MessageSquareIcon,
 } from '../../icons/Icons'
+import { consultarHorariosDisponiveis } from '../../../services/agendamentosApi'
+import { resolveDentistaId } from '../../../services/availabilityQuery'
 
 const MODE_OPTIONS = [
   {
@@ -32,15 +31,17 @@ const MODE_OPTIONS = [
   },
 ]
 
-const DENTIST_OPTIONS = [
-  { value: 'sem-preferencia', label: 'Sem preferência' },
-  ...TEAM_MEMBERS.map((member) => ({
-    value: member.id,
-    label: `${member.name} (${member.specialty.split(' ')[0]})`,
-  })),
-]
+const DENTIST_OPTIONS = [{ value: 'sem-preferencia', label: 'Sem preferência' }]
 
 export function AppointmentForm({
+  procedures,
+  proceduresLoading,
+  proceduresError,
+  onRetryProcedures,
+  dentists = [],
+  dentistsLoading = false,
+  dentistsError = '',
+  onRetryDentists,
   mode,
   onModeChange,
   serviceId,
@@ -58,30 +59,73 @@ export function AppointmentForm({
   const [notes, setNotes] = useState('')
   const [consent, setConsent] = useState(true)
   const [errors, setErrors] = useState({})
+  const [availabilityState, setAvailabilityState] = useState({ key: '', horarios: [], error: '', loading: false })
 
   const minDate = useMemo(() => getMinSchedulableDate(), [])
 
   const selectedService = useMemo(
     () =>
-      PROCEDURES_CATALOG.find((p) => p.id === serviceId) ??
-      PROCEDURES_CATALOG[0],
-    [serviceId],
+      procedures.find((procedure) => procedure._id === serviceId) ?? procedures[0],
+    [procedures, serviceId],
   )
+  const selectedDentistaId = resolveDentistaId(dentistId, dentists)
 
-  const timeSlots = useMemo(
-    () => generateTimeSlots(selectedService.durationMin),
-    [selectedService.durationMin],
-  )
+  const availabilityKey = mode === 'consulta' && date && selectedService?._id
+    ? `${date}|${selectedService._id}|${selectedDentistaId}`
+    : ''
+  const availabilityLoading = Boolean(availabilityKey) &&
+    (availabilityState.key !== availabilityKey || availabilityState.loading)
+  const availabilityError = availabilityState.key === availabilityKey ? availabilityState.error : ''
 
-  const effectiveTime = timeSlots.includes(time) ? time : timeSlots[0]
+  const timeSlots = useMemo(() => {
+    const availability = availabilityState.key === availabilityKey ? availabilityState.horarios : []
+    const matchingAvailability = availability.filter((slot) =>
+      selectedDentistaId === 'sem-preferencia'
+        ? slot.dentistas.length > 0
+        : slot.dentistas.some((dentist) => dentist.id === selectedDentistaId),
+    )
+    return matchingAvailability.map((slot) => ({
+      value: new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Sao_Paulo',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(new Date(slot.inicio)),
+      slot,
+    }))
+  }, [availabilityKey, availabilityState, selectedDentistaId])
+
+  const effectiveTime = timeSlots.some((slot) => slot.value === time) ? time : (timeSlots[0]?.value ?? '')
+
+  useEffect(() => {
+    if (!availabilityKey) return undefined
+
+    const controller = new AbortController()
+    consultarHorariosDisponiveis({
+      data: date,
+      procedimentoId: selectedService._id,
+      ...(selectedDentistaId === 'sem-preferencia' ? {} : { dentistaId: selectedDentistaId }),
+      signal: controller.signal,
+    })
+      .then((result) => {
+        setAvailabilityState({ key: availabilityKey, horarios: result.horarios ?? [], error: '', loading: false })
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') {
+          setAvailabilityState({ key: availabilityKey, horarios: [], error: error.message, loading: false })
+        }
+      })
+
+    return () => controller.abort()
+  }, [availabilityKey, date, selectedDentistaId, selectedService?._id])
 
   const serviceOptions = useMemo(
     () =>
-      PROCEDURES_CATALOG.map((p) => ({
-        value: p.id,
-        label: `${p.name} · ${p.durationMin} min`,
+      procedures.map((procedure) => ({
+        value: procedure._id,
+        label: `${procedure.nome} · ${procedure.duracaoMin} min`,
       })),
-    [],
+    [procedures],
   )
 
   const validate = () => {
@@ -101,15 +145,26 @@ export function AppointmentForm({
     }
 
     if (mode === 'consulta') {
+      if (!selectedService?._id) {
+        nextErrors.service = 'Selecione um procedimento disponível.'
+      }
       if (!date) {
         nextErrors.date = 'Escolha uma data futura.'
       } else {
-        const picked = new Date(`${date}T12:00:00`)
-        if (picked.getDay() === 0) {
+        const [year, month, day] = date.split('-').map(Number)
+        const picked = new Date(Date.UTC(year, month - 1, day))
+        if (picked.getUTCDay() === 0) {
           nextErrors.date = 'Atendemos de segunda a sábado.'
         } else if (date < minDate) {
           nextErrors.date = 'Selecione uma data futura.'
         }
+      }
+      if (availabilityLoading) {
+        nextErrors.time = 'Aguarde a consulta dos horários disponíveis.'
+      } else if (availabilityError) {
+        nextErrors.time = 'Não foi possível validar os horários. Tente novamente.'
+      } else if (!effectiveTime) {
+        nextErrors.time = 'Não há horários disponíveis para esta combinação. Escolha outra data ou dentista.'
       }
     }
 
@@ -126,7 +181,7 @@ export function AppointmentForm({
     e.preventDefault()
     if (!validate()) return
 
-    const dentist = TEAM_MEMBERS.find((m) => m.id === dentistId)
+    const dentist = dentists.find((item) => item._id === selectedDentistaId)
 
     onSubmittedChange({
       mode,
@@ -134,11 +189,12 @@ export function AppointmentForm({
       fullName: fullName.trim(),
       phone: phone.trim(),
       email: email.trim(),
-      serviceName: selectedService.name,
-      durationMin: selectedService.durationMin,
-      dentistName: dentist ? dentist.name : 'Atribuição automática',
+      serviceName: selectedService?.nome ?? '',
+      durationMin: selectedService?.duracaoMin ?? 0,
+      dentistName: dentist ? dentist.nome : 'Atribuição automática',
       date,
       time: effectiveTime,
+      dentistId: dentist?._id ?? '',
       notes: notes.trim(),
     })
   }
@@ -276,17 +332,37 @@ export function AppointmentForm({
               id="servico-desejado"
               label="Serviço desejado"
               options={serviceOptions}
-              value={serviceId}
+              value={selectedService?._id ?? ''}
               onChange={(e) => onServiceChange(e.target.value)}
+              error={errors.service}
+              disabled={proceduresLoading || procedures.length === 0}
             />
             <Select
               id="dentista-opcional"
               label="Dentista (opcional)"
-              options={DENTIST_OPTIONS}
-              value={dentistId}
+              options={[
+                DENTIST_OPTIONS[0],
+                ...dentists.map((dentist) => ({
+                  value: dentist._id,
+                  label: `${dentist.nome}${dentist.especialidades?.length ? ` (${dentist.especialidades.join(', ')})` : ''}`,
+                })),
+              ]}
+              value={selectedDentistaId}
               onChange={(e) => setDentistId(e.target.value)}
+              disabled={dentistsLoading}
             />
           </div>
+
+          {dentistsLoading && <p role="status" className="text-[13px] text-ink-muted">Carregando dentistas disponíveis...</p>}
+          {!dentistsLoading && dentistsError && (
+            <div role="alert" className="flex flex-col items-start gap-[8px] text-[13px] text-ink-muted">
+              <p>Não foi possível carregar os dentistas: {dentistsError}</p>
+              <button type="button" onClick={onRetryDentists} className="cursor-pointer font-medium text-accent-deep underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Tentar novamente</button>
+            </div>
+          )}
+          {!dentistsLoading && !dentistsError && dentists.length === 0 && (
+            <p role="status" className="text-[13px] text-ink-muted">Nenhum dentista está disponível; mantenha “Sem preferência” para atribuição automática.</p>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-[14px] w-full">
             <Input
@@ -302,11 +378,44 @@ export function AppointmentForm({
             <Select
               id="horario-preferido"
               label="Horário (intervalos de 30 min)"
-              options={timeSlots.map((slot) => ({ value: slot, label: slot }))}
               value={effectiveTime}
               onChange={(e) => setTime(e.target.value)}
+              disabled={!date || availabilityLoading || timeSlots.length === 0}
+              error={errors.time}
+              options={timeSlots.map(({ value }) => ({ value, label: value }))}
             />
           </div>
+
+          {availabilityLoading && <p role="status" className="text-[13px] text-ink-muted">Buscando horários disponíveis...</p>}
+          {!availabilityLoading && availabilityError && (
+            <p role="alert" className="text-[13px] text-ink-muted">Não foi possível consultar os horários: {availabilityError}</p>
+          )}
+          {!availabilityLoading && !availabilityError && date && selectedService && timeSlots.length === 0 && (
+            <p role="status" className="text-[13px] text-ink-muted">Nenhum horário disponível nesta data. Escolha outra data ou dentista.</p>
+          )}
+
+          {proceduresLoading && (
+            <p role="status" className="text-[13px] text-ink-muted">
+              Carregando procedimentos disponíveis...
+            </p>
+          )}
+          {!proceduresLoading && proceduresError && (
+            <div role="alert" className="flex flex-col items-start gap-[8px] text-[13px] text-ink-muted">
+              <p>Não foi possível carregar os procedimentos: {proceduresError}</p>
+              <button
+                type="button"
+                onClick={onRetryProcedures}
+                className="cursor-pointer font-medium text-accent-deep underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          )}
+          {!proceduresLoading && !proceduresError && procedures.length === 0 && (
+            <p role="status" className="text-[13px] text-ink-muted">
+              Nenhum procedimento está disponível para agendamento no momento.
+            </p>
+          )}
         </>
       )}
 

@@ -17,6 +17,12 @@ const formatoDataHora = new Intl.DateTimeFormat('en-US', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+const formatoDataClinica = new Intl.DateTimeFormat('en-CA', {
+  timeZone: fusoClinica,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
 function erro(statusCode, message) {
   const result = new Error(message);
@@ -124,6 +130,11 @@ export const consultarHorariosDisponiveis = asyncHandler(async (req, res) => {
   ) {
     throw erro(400, 'A data informada não é válida.');
   }
+  const hojePartes = Object.fromEntries(
+    formatoDataClinica.formatToParts(new Date()).map(({ type, value }) => [type, value]),
+  );
+  const hojeNaClinica = `${hojePartes.year}-${hojePartes.month}-${hojePartes.day}`;
+  if (data <= hojeNaClinica) throw erro(400, 'Escolha uma data futura.');
   if (!procedimentoId) throw erro(400, 'Informe o procedimento para calcular os horários.');
 
   const procedimento = await Procedimento.findOne({ _id: procedimentoId, ativo: true });
@@ -141,6 +152,10 @@ export const consultarHorariosDisponiveis = asyncHandler(async (req, res) => {
   }
 
   const diaSemana = dataValidada.getUTCDay();
+  if (diaSemana === 0) {
+    res.status(200).json({ data, procedimentoId: procedimento._id, duracaoMin: procedimento.duracaoMin, horarios: [] });
+    return;
+  }
   const inicioDoDia = dataHoraLocalParaUtc(data, 0);
   const fimDoDia = dataHoraLocalParaUtc(proximoDia(data), 0);
   const idsDentistas = dentistas.map((dentista) => dentista._id);
@@ -167,8 +182,8 @@ export const consultarHorariosDisponiveis = asyncHandler(async (req, res) => {
       if (turno.diaSemana !== diaSemana) continue;
       const [horaInicio, minutoInicio] = turno.inicio.split(':').map(Number);
       const [horaFim, minutoFim] = turno.fim.split(':').map(Number);
-      const inicioTurnoMin = horaInicio * 60 + minutoInicio;
-      const fimTurnoMin = horaFim * 60 + minutoFim;
+      const inicioTurnoMin = Math.max(8 * 60, horaInicio * 60 + minutoInicio);
+      const fimTurnoMin = Math.min(18 * 60, horaFim * 60 + minutoFim);
       if (fimTurnoMin <= inicioTurnoMin) continue;
       const primeiroInicio = Math.ceil(inicioTurnoMin / 30) * 30;
 

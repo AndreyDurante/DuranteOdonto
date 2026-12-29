@@ -17,28 +17,15 @@ export function ServiceCard({ service, onSelect }) {
             {service.code} · {service.badgeLabel}
           </Badge>
         </div>
-
         <div className="flex flex-col gap-[6px]">
-          <h3 className="text-[19px] lg:text-[20px] font-medium tracking-[-0.02em] leading-[26px] text-ink">
-            {service.name}
-          </h3>
-          <span className="text-[14px] font-medium leading-[20px] text-accent-deep">
-            {service.subtitle}
-          </span>
-          <p className="text-[14px] leading-[22px] text-ink-muted pt-[4px]">
-            {service.description}
-          </p>
+          <h3 className="text-[19px] lg:text-[20px] font-medium tracking-[-0.02em] leading-[26px] text-ink">{service.name}</h3>
+          {service.subtitle && <span className="text-[14px] font-medium leading-[20px] text-accent-deep">{service.subtitle}</span>}
+          <p className="text-[14px] leading-[22px] text-ink-muted pt-[4px]">{service.description}</p>
         </div>
       </div>
-
       <div className="flex items-center justify-between w-full pt-[14px] lg:pt-[16px] border-t border-border gap-[12px]">
-        <span className="text-[12px] font-medium leading-[16px] text-ink-subtle">
-          Ideal para: {service.idealFor}
-        </span>
-        <ArrowUpRightIcon
-          size={15}
-          className="text-accent transition-transform duration-150 group-hover:translate-x-[2px] group-hover:-translate-y-[2px]"
-        />
+        {service.idealFor && <span className="text-[12px] font-medium leading-[16px] text-ink-subtle">Ideal para: {service.idealFor}</span>}
+        <ArrowUpRightIcon size={15} className="ml-auto text-accent transition-transform duration-150 group-hover:translate-x-[2px] group-hover:-translate-y-[2px]" />
       </div>
     </button>
   )
