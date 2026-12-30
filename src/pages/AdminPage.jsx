@@ -10,6 +10,12 @@ import {
 } from '../services/adminApi'
 import { listarDentistasAdmin } from '../services/dentistasApi'
 import {
+  atualizarProcedimento,
+  criarProcedimento,
+  desativarProcedimento,
+  listarProcedimentosAdmin,
+} from '../services/procedimentosApi'
+import {
   dataAgendaParaIntervalo,
   dataLocalHoje,
   formatarDataHoraSaoPaulo,
@@ -102,9 +108,19 @@ export function AdminPage() {
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [changingId, setChangingId] = useState('')
   const [notice, setNotice] = useState('')
+  const [procedures, setProcedures] = useState([])
+  const [loadedProceduresQuery, setLoadedProceduresQuery] = useState('')
+  const [proceduresError, setProceduresError] = useState('')
+  const [procedureDraft, setProcedureDraft] = useState(null)
+  const [procedureSaving, setProcedureSaving] = useState(false)
+  const [procedureActionId, setProcedureActionId] = useState('')
+  const [procedureNotice, setProcedureNotice] = useState('')
+  const [procedureRefreshVersion, setProcedureRefreshVersion] = useState(0)
   const appointmentsQuery = JSON.stringify([admin?.email, view, date, dentistId, refreshVersion])
   const appointmentsLoading = Boolean(admin && loadedAppointmentsQuery !== appointmentsQuery)
   const appointmentsError = appointmentFailure?.query === appointmentsQuery ? appointmentFailure.message : ''
+  const proceduresQuery = JSON.stringify([admin?.email, procedureRefreshVersion])
+  const proceduresLoading = Boolean(admin && view === 'procedimentos' && loadedProceduresQuery !== proceduresQuery)
 
   useEffect(() => {
     let active = true
@@ -135,6 +151,7 @@ export function AdminPage() {
 
   useEffect(() => {
     if (!admin) return undefined
+    if (view === 'procedimentos') return undefined
     let active = true
     const options = view === 'pendentes'
       ? { status: 'pendente', dentistaId: dentistId || undefined }
@@ -153,6 +170,24 @@ export function AdminPage() {
       })
     return () => { active = false }
   }, [admin, view, date, dentistId, refreshVersion, appointmentsQuery])
+
+  useEffect(() => {
+    if (!admin || view !== 'procedimentos') return undefined
+    let active = true
+    listarProcedimentosAdmin()
+      .then((items) => {
+        if (!active) return
+        if (!Array.isArray(items)) throw new Error('O servidor retornou uma lista inválida.')
+        setProcedures(items)
+        setLoadedProceduresQuery(proceduresQuery)
+      })
+      .catch((error) => {
+        if (!active) return
+        setProceduresError(mensagemDeErro(error, 'Não foi possível carregar os procedimentos'))
+        setLoadedProceduresQuery(proceduresQuery)
+      })
+    return () => { active = false }
+  }, [admin, view, procedureRefreshVersion, proceduresQuery])
 
   async function handleLogin(event) {
     event.preventDefault()
@@ -219,6 +254,48 @@ export function AdminPage() {
     }
   }
 
+  function editarProcedimento(procedure) {
+    setProcedureNotice('')
+    setProceduresError('')
+    setProcedureDraft(procedure
+      ? { id: procedure._id, nome: procedure.nome, descricao: procedure.descricao, duracaoMin: String(procedure.duracaoMin) }
+      : { id: '', nome: '', descricao: '', duracaoMin: '' })
+  }
+
+  async function salvarProcedimento(event) {
+    event.preventDefault()
+    setProcedureSaving(true)
+    setProceduresError('')
+    setProcedureNotice('')
+    const { id, ...dados } = procedureDraft
+    dados.duracaoMin = Number(dados.duracaoMin)
+    try {
+      await (id ? atualizarProcedimento(id, dados) : criarProcedimento(dados))
+      setProcedureNotice(id ? 'Procedimento atualizado.' : 'Procedimento criado.')
+      setProcedureDraft(null)
+      setProcedureRefreshVersion((version) => version + 1)
+    } catch (error) {
+      setProceduresError(mensagemDeErro(error, 'Não foi possível salvar o procedimento'))
+    } finally {
+      setProcedureSaving(false)
+    }
+  }
+
+  async function handleProcedureDeactivate(procedure) {
+    setProcedureActionId(procedure._id)
+    setProceduresError('')
+    setProcedureNotice('')
+    try {
+      await desativarProcedimento(procedure._id)
+      setProcedureNotice('Procedimento desativado. Agendamentos e referências históricas foram preservados.')
+      setProcedureRefreshVersion((version) => version + 1)
+    } catch (error) {
+      setProceduresError(mensagemDeErro(error, 'Não foi possível desativar o procedimento'))
+    } finally {
+      setProcedureActionId('')
+    }
+  }
+
   if (checkingSession) {
     return <main className="grid min-h-screen place-items-center px-6 text-sm text-ink-muted" aria-live="polite">Verificando sessão…</main>
   }
@@ -236,27 +313,59 @@ export function AdminPage() {
             <button className="rounded-lg border border-border px-4 py-2 text-sm font-semibold hover:border-accent" type="button" onClick={handleLogout}>Encerrar sessão</button>
           </header>
 
-          <div className="mt-8 flex flex-wrap gap-2 border-b border-border pb-4" role="tablist" aria-label="Visualização da agenda">
+          <div className="mt-8 flex flex-wrap gap-2 border-b border-border pb-4" role="tablist" aria-label="Área administrativa">
             <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'agenda' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'agenda'} type="button" onClick={() => setView('agenda')}>Agenda</button>
             <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'pendentes' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'pendentes'} type="button" onClick={() => setView('pendentes')}>Pendentes</button>
+            <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'procedimentos' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'procedimentos'} type="button" onClick={() => setView('procedimentos')}>Procedimentos</button>
           </div>
 
-          <div className="mt-5 grid gap-4 rounded-xl border border-border bg-surface-elevated p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          {view !== 'procedimentos' && <div className="mt-5 grid gap-4 rounded-xl border border-border bg-surface-elevated p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             {view === 'agenda' && <label className="text-sm font-medium" htmlFor="agenda-date">Data da agenda<input id="agenda-date" className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>}
             {view === 'pendentes' && <p className="text-sm font-medium">Solicitações aguardando decisão</p>}
             <label className="text-sm font-medium" htmlFor="agenda-dentist">Filtrar por dentista<select id="agenda-dentist" className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" value={dentistId} onChange={(event) => setDentistId(event.target.value)}><option value="">Todos os dentistas</option>{dentists.map((dentist) => <option key={dentist._id} value={dentist._id}>{dentist.nome}</option>)}</select></label>
             <button className="rounded-lg border border-border px-4 py-2 text-sm font-semibold hover:border-accent" type="button" disabled={appointmentsLoading} onClick={() => setRefreshVersion((version) => version + 1)}>Atualizar agenda</button>
-          </div>
+          </div>}
           {dentistsError && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="alert">{dentistsError}</p>}
           {notice && <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p>}
           {appointmentsError && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{appointmentsError}</p>}
 
-          <section className="mt-6 space-y-3" aria-live="polite" aria-busy={appointmentsLoading}>
+          {view === 'procedimentos' ? (
+            <section className="mt-6 space-y-4" aria-live="polite" aria-busy={proceduresLoading}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold">Procedimentos cadastrados</h2>
+                <button className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-deep" type="button" onClick={() => editarProcedimento(null)}>Novo procedimento</button>
+              </div>
+              {procedureNotice && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{procedureNotice}</p>}
+              {proceduresError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{proceduresError}</p>}
+              {proceduresLoading && <p className="rounded-xl border border-border bg-white p-5 text-sm text-ink-muted" role="status">Carregando procedimentos…</p>}
+              {!proceduresLoading && !proceduresError && procedures.length === 0 && <p className="rounded-xl border border-border bg-white p-5 text-sm text-ink-muted" role="status">Nenhum procedimento cadastrado.</p>}
+              {!proceduresLoading && procedures.map((procedure) => (
+                <article key={procedure._id} className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-white p-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-semibold">{procedure.nome}</h3><span className={`rounded-full px-3 py-1 text-xs font-semibold ${procedure.ativo ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{procedure.ativo ? 'Ativo' : 'Inativo'}</span></div>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-ink-muted">{procedure.descricao}</p>
+                    <p className="mt-3 text-sm font-semibold">Duração: {procedure.duracaoMin} min</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button className="rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:border-accent" type="button" onClick={() => editarProcedimento(procedure)}>Editar</button>
+                    {procedure.ativo && <button className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800 hover:border-red-500 disabled:opacity-50" type="button" disabled={Boolean(procedureActionId)} onClick={() => handleProcedureDeactivate(procedure)}>{procedureActionId === procedure._id ? 'Desativando…' : 'Desativar'}</button>}
+                  </div>
+                </article>
+              ))}
+              {procedureDraft && <form className="space-y-4 rounded-xl border border-border bg-surface-elevated p-5" onSubmit={salvarProcedimento}>
+                <h3 className="text-lg font-semibold">{procedureDraft.id ? 'Editar procedimento' : 'Novo procedimento'}</h3>
+                <label className="block text-sm font-medium">Nome<input className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" required minLength={2} maxLength={120} value={procedureDraft.nome} onChange={(event) => setProcedureDraft({ ...procedureDraft, nome: event.target.value })} /></label>
+                <label className="block text-sm font-medium">Descrição<textarea className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" required minLength={1} maxLength={2000} rows={4} value={procedureDraft.descricao} onChange={(event) => setProcedureDraft({ ...procedureDraft, descricao: event.target.value })} /></label>
+                <label className="block text-sm font-medium">Duração (minutos)<input className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" type="number" required min="1" max="480" step="1" value={procedureDraft.duracaoMin} onChange={(event) => setProcedureDraft({ ...procedureDraft, duracaoMin: event.target.value })} /></label>
+                <div className="flex gap-2"><button className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" type="submit" disabled={procedureSaving}>{procedureSaving ? 'Salvando…' : 'Salvar'}</button><button className="rounded-lg border border-border px-4 py-2 text-sm font-semibold" type="button" disabled={procedureSaving} onClick={() => setProcedureDraft(null)}>Cancelar</button></div>
+              </form>}
+            </section>
+          ) : <section className="mt-6 space-y-3" aria-live="polite" aria-busy={appointmentsLoading}>
             <h2 className="text-xl font-semibold">{view === 'agenda' ? `Agenda de ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'long' }).format(new Date(`${date}T12:00:00-03:00`))}` : 'Agendamentos pendentes'}</h2>
             {appointmentsLoading && <p className="rounded-xl border border-border bg-white p-5 text-sm text-ink-muted" role="status">Carregando agendamentos…</p>}
             {!appointmentsLoading && !appointmentsError && appointments.length === 0 && <p className="rounded-xl border border-border bg-white p-5 text-sm text-ink-muted" role="status">{view === 'agenda' ? 'Não há agendamentos nesta data para o filtro selecionado.' : 'Não há agendamentos pendentes para o filtro selecionado.'}</p>}
             {!appointmentsLoading && appointments.map((appointment) => <AppointmentCard key={appointment._id} appointment={appointment} dentists={dentists} onDentistChange={handleDentistChange} onStatusChange={handleStatusChange} changing={changingId === appointment._id} />)}
-          </section>
+          </section>}
         </section>
       </main>
     )
