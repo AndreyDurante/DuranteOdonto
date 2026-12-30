@@ -8,7 +8,7 @@ import {
   opcoesCookieAdmin,
 } from '../middlewares/protegerAdmin.js';
 import { verificarCredenciaisAdmin } from '../config/adminAuth.js';
-import { atualizarStatusAgendamento } from '../controllers/agendamentoController.js';
+import { atualizarStatusAgendamento, reatribuirDentistaAgendamento } from '../controllers/agendamentoController.js';
 import {
   listarAgendamentos,
   obterAgendamento,
@@ -35,6 +35,7 @@ import {
 import {
   validarConsultaAdminAgendamentos,
   validarAtualizacaoStatusAgendamento,
+  validarReatribuicaoDentistaAgendamento,
   validarCriacaoBloqueio,
   validarDentista,
   validarId,
@@ -147,6 +148,12 @@ export function createAdminRouter() {
     validarId(),
     validarAtualizacaoStatusAgendamento,
     atualizarStatusAgendamento,
+  );
+  router.patch(
+    '/agendamentos/:id/dentista',
+    validarId(),
+    validarReatribuicaoDentistaAgendamento,
+    reatribuirDentistaAgendamento,
   );
 
   router.get('/bloqueios', listarBloqueios);

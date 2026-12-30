@@ -176,6 +176,19 @@ export function validarAtualizacaoStatusAgendamento(req, _res, next) {
   }
 }
 
+export function validarReatribuicaoDentistaAgendamento(req, _res, next) {
+  try {
+    if (!objetoSimples(req.body)) throw erroValidacao('O corpo da requisição deve ser um objeto JSON.');
+    camposPermitidos(req.body, ['dentistaId'], 'reatribuição de dentista');
+    if (typeof req.body.dentistaId !== 'string' || !idMongoRegex.test(req.body.dentistaId)) {
+      throw erroValidacao('Informe um dentistaId válido.');
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
 function validarCamposDeTexto(valor, campo, minimo, maximo) {
   if (typeof valor !== 'string' || valor.trim().length < minimo || valor.trim().length > maximo) {
     throw erroValidacao(`${campo} deve ter entre ${minimo} e ${maximo} caracteres.`);

@@ -538,6 +538,69 @@ test('PATCH status exige autenticação, valida o corpo e retorna 404 para ID au
   );
 });
 
+test('PATCH dentista reatribui pendente e bloqueia dentista ausente, inativo, conflito e corrida do índice', async () => {
+  let current = { _id: idAgendamento, status: 'pendente', dentistaId: idDentistaA, inicio: new Date('2030-01-07T13:00:00Z'), fim: new Date('2030-01-07T14:00:00Z') };
+  const expedient = [{ diaSemana: 1, inicio: '09:00', fim: '12:00' }];
+  let dentist = { _id: idDentistaB, ativo: true, expediente: expedient };
+  let conflict = false;
+  let blocked = false;
+  let duplicate = false;
+  let updates = 0;
+  await withServer([
+    [Agendamento, 'findById', async () => current],
+    [Dentista, 'findOne', async () => dentist?.ativo ? dentist : null],
+    [Agendamento, 'exists', async () => conflict],
+    [Bloqueio, 'exists', async () => blocked],
+    [Agendamento, 'findOneAndUpdate', async (_filter, update) => {
+      updates += 1;
+      if (duplicate) { const error = new Error('duplicate'); error.code = 11000; throw error; }
+      current = { ...current, dentistaId: update.$set.dentistaId };
+      return current;
+    }],
+  ], async (baseUrl) => {
+    const cookie = adminCookie();
+    const patch = (dentistaId) => fetch(`${baseUrl}/admin/agendamentos/${idAgendamento}/dentista`, {
+      method: 'PATCH', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ dentistaId }),
+    });
+
+    const sucesso = await patch(idDentistaB.toString());
+    assert.equal(sucesso.status, 200);
+    assert.equal((await sucesso.json()).dentistaId.toString(), idDentistaB.toString());
+
+    dentist = { _id: idDentistaA, ativo: true, expediente: [{ diaSemana: 1, inicio: '10:30', fim: '12:00' }] };
+    assert.equal((await patch(idDentistaA.toString())).status, 409);
+    dentist = { _id: idDentistaA, ativo: true, expediente: expedient };
+    blocked = true;
+    assert.equal((await patch(idDentistaA.toString())).status, 409);
+    blocked = false;
+
+    conflict = true;
+    assert.equal((await patch(idDentistaA.toString())).status, 409);
+    conflict = false;
+
+    dentist = null;
+    current = { ...current, dentistaId: idDentistaA };
+    assert.equal((await patch(idDentistaA.toString())).status, 404);
+    dentist = { _id: idDentistaA, ativo: true, expediente: expedient };
+
+    dentist = { _id: idDentistaA, ativo: false, expediente: expedient };
+    assert.equal((await patch(idDentistaA.toString())).status, 404);
+    dentist = { _id: idDentistaA, ativo: true, expediente: expedient };
+    const sameDentist = await patch(idDentistaA.toString());
+    assert.equal(sameDentist.status, 200);
+    assert.equal(updates, 1);
+
+    current = { ...current, status: 'aprovado' };
+    assert.equal((await patch(idDentistaA.toString())).status, 409);
+    current = { ...current, status: 'pendente' };
+
+    duplicate = true;
+    current = { ...current, dentistaId: idDentistaB };
+    assert.equal((await patch(idDentistaA.toString())).status, 409);
+    assert.equal(updates, 2);
+  });
+});
+
 test('CORS permite a origem configurada com cookies e responde preflight', async () => {
   const anterior = process.env.FRONTEND_ORIGINS;
   process.env.FRONTEND_ORIGINS = 'http://frontend.test';

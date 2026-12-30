@@ -354,3 +354,50 @@ export const atualizarStatusAgendamento = asyncHandler(async (req, res) => {
 
   res.status(200).json(atualizado);
 });
+
+export const reatribuirDentistaAgendamento = asyncHandler(async (req, res) => {
+  const atual = await Agendamento.findById(req.params.id);
+  if (!atual) throw erro(404, 'Agendamento não encontrado.');
+  if (atual.status !== 'pendente') throw erro(409, 'Somente agendamentos pendentes podem trocar de dentista.');
+
+  const dentista = await Dentista.findOne({ _id: req.body.dentistaId, ativo: true });
+  if (!dentista) throw erro(404, 'Dentista não encontrado ou inativo.');
+
+  if (!expedienteContem(dentista, atual.inicio, atual.fim)) {
+    throw erro(409, 'O horário completo do agendamento está fora do expediente desse dentista.');
+  }
+
+  const bloqueio = await Bloqueio.exists({
+    dentistaId: dentista._id,
+    inicio: { $lt: atual.fim },
+    fim: { $gt: atual.inicio },
+  });
+  if (bloqueio) throw erro(409, 'Esse horário está bloqueado para o dentista selecionado.');
+
+  if (atual.dentistaId.toString() === req.body.dentistaId) {
+    res.status(200).json(atual);
+    return;
+  }
+
+  const conflito = await Agendamento.exists({
+    _id: { $ne: atual._id },
+    dentistaId: dentista._id,
+    ocupaAgenda: true,
+    inicio: { $lt: atual.fim },
+    fim: { $gt: atual.inicio },
+  });
+  if (conflito) throw erro(409, 'Esse dentista já possui um agendamento nesse intervalo.');
+
+  try {
+    const atualizado = await Agendamento.findOneAndUpdate(
+      { _id: atual._id, status: 'pendente', dentistaId: atual.dentistaId },
+      { $set: { dentistaId: dentista._id } },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!atualizado) throw erro(409, 'O agendamento foi alterado por outra operação. Atualize e tente novamente.');
+    res.status(200).json(atualizado);
+  } catch (error) {
+    if (error.code === 11000) throw erro(409, 'Esse dentista acabou de receber outro agendamento nesse intervalo. Atualize e tente novamente.');
+    throw error;
+  }
+});

@@ -11,7 +11,7 @@
     "server": "node backend/app.js",
     "server:dev": "node --watch backend/app.js",
     "admin:hash": "node backend/scripts/gerarHashSenha.js",
-    "test:backend": "node --test backend/tests/adminAuth.test.js backend/tests/apiFlows.test.js backend/tests/rateLimitStore.test.js backend/tests/mongoIntegration.test.js"
+    "test:backend": "node --test backend/tests/adminAuth.test.js backend/tests/apiFlows.test.js backend/tests/rateLimitStore.test.js backend/tests/mongoIntegration.test.js backend/tests/adminScheduleUi.test.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
