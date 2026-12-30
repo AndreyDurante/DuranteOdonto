@@ -136,6 +136,7 @@ test('GET dentistas lista e consulta profissionais ativos', async () => {
     [
       [Dentista, 'find', () => queryWithSort([dentista])],
       [Dentista, 'findById', async () => dentista],
+      [Dentista, 'findOne', async (filter) => filter.ativo === true && dentista.ativo ? dentista : null],
     ],
     async (baseUrl) => {
       const lista = await fetch(`${baseUrl}/api/dentistas`);
@@ -145,6 +146,14 @@ test('GET dentistas lista e consulta profissionais ativos', async () => {
       const detalhe = await fetch(`${baseUrl}/api/dentistas/${idDentistaA}`);
       assert.equal(detalhe.status, 200);
       assert.equal((await detalhe.json()).nome, 'Dra. Ana');
+
+      dentista.ativo = false;
+      const detalheInativoPublico = await fetch(`${baseUrl}/api/dentistas/${idDentistaA}`);
+      assert.equal(detalheInativoPublico.status, 404);
+
+      const detalheInativoAdmin = await fetch(`${baseUrl}/admin/dentistas/${idDentistaA}`, { headers: { cookie: adminCookie() } });
+      assert.equal(detalheInativoAdmin.status, 200);
+      assert.equal((await detalheInativoAdmin.json()).ativo, false);
     },
   );
 });

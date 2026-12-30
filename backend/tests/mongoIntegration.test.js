@@ -242,3 +242,36 @@ test('rotas administrativas persistem procedimento, dentista e bloqueio', async 
     assert.ok(await Bloqueio.findById(bloqueio._id));
   });
 });
+
+test('desativar dentista preserva registro e referência histórica enquanto o detalhe público retorna 404', async () => {
+  const { procedimento, dentista, inicio } = await seedSchedule()
+  const agendamento = await Agendamento.create({
+    dentistaId: dentista._id,
+    procedimentoId: procedimento._id,
+    duracaoMin: procedimento.duracaoMin,
+    paciente: { nome: 'Paciente histórico', telefone: '11999990000' },
+    inicio,
+    fim: new Date(inicio.getTime() + procedimento.duracaoMin * 60_000),
+    slots: [inicio],
+    consentimentoEm: new Date(),
+  })
+
+  await withServer(async (baseUrl) => {
+    const cookie = await login(baseUrl)
+    const desativacao = await fetch(`${baseUrl}/admin/dentistas/${dentista._id}`, {
+      method: 'DELETE',
+      headers: { cookie },
+    })
+    assert.equal(desativacao.status, 200)
+    assert.equal((await desativacao.json()).ativo, false)
+    assert.equal(await Dentista.countDocuments({ _id: dentista._id }), 1)
+    assert.equal((await Agendamento.findById(agendamento._id)).dentistaId.toString(), dentista._id.toString())
+
+    const detalhePublico = await fetch(`${baseUrl}/api/dentistas/${dentista._id}`)
+    assert.equal(detalhePublico.status, 404)
+
+    const detalheAdmin = await fetch(`${baseUrl}/admin/dentistas/${dentista._id}`, { headers: { cookie } })
+    assert.equal(detalheAdmin.status, 200)
+    assert.equal((await detalheAdmin.json()).ativo, false)
+  })
+})

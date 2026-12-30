@@ -8,7 +8,12 @@ import {
   reatribuirDentistaAgendamentoAdmin,
   sairAdmin,
 } from '../services/adminApi'
-import { listarDentistasAdmin } from '../services/dentistasApi'
+import {
+  atualizarDentista,
+  criarDentista,
+  desativarDentista,
+  listarDentistasAdmin,
+} from '../services/dentistasApi'
 import {
   atualizarProcedimento,
   criarProcedimento,
@@ -102,6 +107,11 @@ export function AdminPage() {
   const [dentistId, setDentistId] = useState('')
   const [dentists, setDentists] = useState([])
   const [dentistsError, setDentistsError] = useState('')
+  const [dentistsLoaded, setDentistsLoaded] = useState(false)
+  const [dentistDraft, setDentistDraft] = useState(null)
+  const [dentistSaving, setDentistSaving] = useState(false)
+  const [dentistActionId, setDentistActionId] = useState('')
+  const [dentistNotice, setDentistNotice] = useState('')
   const [appointments, setAppointments] = useState([])
   const [loadedAppointmentsQuery, setLoadedAppointmentsQuery] = useState('')
   const [appointmentFailure, setAppointmentFailure] = useState(null)
@@ -144,14 +154,79 @@ export function AdminPage() {
     if (!admin) return undefined
     let active = true
     listarDentistasAdmin()
-      .then((items) => { if (active) setDentists(Array.isArray(items) ? items : []) })
+      .then((items) => {
+        if (!active) return
+        if (!Array.isArray(items)) throw new Error('O servidor retornou uma lista inválida.')
+        setDentists(items)
+        setDentistsLoaded(true)
+      })
       .catch((error) => { if (active) setDentistsError(mensagemDeErro(error, 'Não foi possível carregar os dentistas')) })
     return () => { active = false }
   }, [admin])
 
+  function editarDentista(dentist) {
+    setDentistsError('')
+    setDentistNotice('')
+    setDentistDraft(dentist
+      ? {
+          id: dentist._id,
+          nome: dentist.nome,
+          cro: dentist.cro,
+          descricao: dentist.descricao,
+          especialidades: (dentist.especialidades ?? []).join(', '),
+          ativo: Boolean(dentist.ativo),
+          expediente: (dentist.expediente ?? []).map((turno) => ({ ...turno, diaSemana: String(turno.diaSemana) })),
+        }
+      : { id: '', nome: '', cro: '', descricao: '', especialidades: '', ativo: true, expediente: [] })
+  }
+
+  async function salvarDentista(event) {
+    event.preventDefault()
+    setDentistSaving(true)
+    setDentistsError('')
+    setDentistNotice('')
+    const { id, ...dados } = dentistDraft
+    dados.especialidades = dados.especialidades.split(',').map((item) => item.trim()).filter(Boolean)
+    dados.expediente = dados.expediente.map((turno) => ({ ...turno, diaSemana: Number(turno.diaSemana) }))
+    const conflitoExpediente = dados.expediente.some((turno) => !turno.inicio || !turno.fim || turno.fim <= turno.inicio)
+    if (conflitoExpediente) {
+      setDentistsError('Confira os turnos: informe horários válidos e deixe o fim depois do início.')
+      setDentistSaving(false)
+      return
+    }
+    try {
+      const savedDentist = await (id ? atualizarDentista(id, dados) : criarDentista(dados))
+      setDentists((items) => [...items.filter((item) => item._id !== savedDentist._id), savedDentist].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')))
+      setDentistsLoaded(true)
+      setDentistNotice(id ? 'Dentista atualizado.' : 'Dentista criado.')
+      setDentistDraft(null)
+      setRefreshVersion((version) => version + 1)
+    } catch (error) {
+      setDentistsError(mensagemDeErro(error, 'Não foi possível salvar o dentista'))
+    } finally {
+      setDentistSaving(false)
+    }
+  }
+
+  async function handleDentistDeactivate(dentist) {
+    setDentistActionId(dentist._id)
+    setDentistsError('')
+    setDentistNotice('')
+    try {
+      const updatedDentist = await desativarDentista(dentist._id)
+      setDentists((items) => items.map((item) => item._id === updatedDentist._id ? updatedDentist : item))
+      setDentistNotice('Dentista desativado. O cadastro e os agendamentos históricos foram preservados.')
+      setRefreshVersion((version) => version + 1)
+    } catch (error) {
+      setDentistsError(mensagemDeErro(error, 'Não foi possível desativar o dentista'))
+    } finally {
+      setDentistActionId('')
+    }
+  }
+
   useEffect(() => {
     if (!admin) return undefined
-    if (view === 'procedimentos') return undefined
+    if (view === 'procedimentos' || view === 'dentistas') return undefined
     let active = true
     const options = view === 'pendentes'
       ? { status: 'pendente', dentistaId: dentistId || undefined }
@@ -317,9 +392,10 @@ export function AdminPage() {
             <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'agenda' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'agenda'} type="button" onClick={() => setView('agenda')}>Agenda</button>
             <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'pendentes' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'pendentes'} type="button" onClick={() => setView('pendentes')}>Pendentes</button>
             <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'procedimentos' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'procedimentos'} type="button" onClick={() => setView('procedimentos')}>Procedimentos</button>
+            <button className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === 'dentistas' ? 'bg-accent text-white' : 'bg-white text-ink'}`} role="tab" aria-selected={view === 'dentistas'} type="button" onClick={() => setView('dentistas')}>Dentistas</button>
           </div>
 
-          {view !== 'procedimentos' && <div className="mt-5 grid gap-4 rounded-xl border border-border bg-surface-elevated p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          {(view === 'agenda' || view === 'pendentes') && <div className="mt-5 grid gap-4 rounded-xl border border-border bg-surface-elevated p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             {view === 'agenda' && <label className="text-sm font-medium" htmlFor="agenda-date">Data da agenda<input id="agenda-date" className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>}
             {view === 'pendentes' && <p className="text-sm font-medium">Solicitações aguardando decisão</p>}
             <label className="text-sm font-medium" htmlFor="agenda-dentist">Filtrar por dentista<select id="agenda-dentist" className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" value={dentistId} onChange={(event) => setDentistId(event.target.value)}><option value="">Todos os dentistas</option>{dentists.map((dentist) => <option key={dentist._id} value={dentist._id}>{dentist.nome}</option>)}</select></label>
@@ -329,7 +405,53 @@ export function AdminPage() {
           {notice && <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{notice}</p>}
           {appointmentsError && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{appointmentsError}</p>}
 
-          {view === 'procedimentos' ? (
+          {view === 'dentistas' ? (
+            <section className="mt-6 space-y-4" aria-live="polite" aria-busy={!dentistsLoaded}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-xl font-semibold">Equipe odontológica</h2><p className="mt-1 text-sm text-ink-muted">Os horários configurados alimentam a disponibilidade de cada profissional.</p></div>
+                <button className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-deep" type="button" onClick={() => editarDentista(null)}>Novo dentista</button>
+              </div>
+              {dentistNotice && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{dentistNotice}</p>}
+              {!dentistsLoaded && !dentistsError && <p className="rounded-xl border border-border bg-white p-5 text-sm text-ink-muted" role="status">Carregando dentistas…</p>}
+              {dentistsLoaded && !dentistsError && dentists.length === 0 && <p className="rounded-xl border border-border bg-white p-5 text-sm text-ink-muted" role="status">Nenhum dentista cadastrado.</p>}
+              {dentistsLoaded && dentists.map((dentist) => (
+                <article key={dentist._id} className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-white p-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-semibold">{dentist.nome}</h3><span className={`rounded-full px-3 py-1 text-xs font-semibold ${dentist.ativo ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{dentist.ativo ? 'Ativo' : 'Inativo'}</span></div>
+                    <p className="mt-1 text-sm text-ink-muted">CRO {dentist.cro}</p>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-ink-muted">{dentist.descricao}</p>
+                    <p className="mt-3 text-sm"><strong>Especialidades:</strong> {(dentist.especialidades ?? []).join(', ') || 'Não informadas'}</p>
+                    <p className="mt-2 text-sm"><strong>Expediente:</strong> {(dentist.expediente ?? []).length ? (dentist.expediente ?? []).map((turno) => `${['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'][turno.diaSemana]} ${turno.inicio}–${turno.fim}`).join(' · ') : 'Sem horários configurados'}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button className="rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:border-accent" type="button" onClick={() => editarDentista(dentist)}>Editar</button>
+                    {dentist.ativo && <button className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800 hover:border-red-500 disabled:opacity-50" type="button" disabled={Boolean(dentistActionId)} onClick={() => handleDentistDeactivate(dentist)}>{dentistActionId === dentist._id ? 'Desativando…' : 'Desativar'}</button>}
+                  </div>
+                </article>
+              ))}
+              {dentistDraft && <form className="space-y-4 rounded-xl border border-border bg-surface-elevated p-5" onSubmit={salvarDentista}>
+                <h3 className="text-lg font-semibold">{dentistDraft.id ? 'Editar dentista' : 'Novo dentista'}</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block text-sm font-medium">Nome<input className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" required minLength={2} maxLength={120} value={dentistDraft.nome} onChange={(event) => setDentistDraft({ ...dentistDraft, nome: event.target.value })} /></label>
+                  <label className="block text-sm font-medium">CRO<input className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" required minLength={3} maxLength={40} value={dentistDraft.cro} onChange={(event) => setDentistDraft({ ...dentistDraft, cro: event.target.value })} /></label>
+                </div>
+                <label className="block text-sm font-medium">Descrição<textarea className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" required minLength={1} maxLength={2000} rows={3} value={dentistDraft.descricao} onChange={(event) => setDentistDraft({ ...dentistDraft, descricao: event.target.value })} /></label>
+                <label className="block text-sm font-medium">Especialidades <span className="font-normal text-ink-muted">(separadas por vírgula)</span><input className="mt-2 block w-full rounded-lg border border-border bg-white px-3 py-2" maxLength={1600} value={dentistDraft.especialidades} onChange={(event) => setDentistDraft({ ...dentistDraft, especialidades: event.target.value })} /></label>
+                <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={dentistDraft.ativo} onChange={(event) => setDentistDraft({ ...dentistDraft, ativo: event.target.checked })} />Dentista ativo</label>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Expediente semanal</h4><button className="rounded-lg border border-border px-3 py-2 text-sm font-semibold" type="button" disabled={dentistDraft.expediente.length >= 14} onClick={() => setDentistDraft({ ...dentistDraft, expediente: [...dentistDraft.expediente, { diaSemana: '1', inicio: '09:00', fim: '17:00' }] })}>Adicionar turno</button></div>
+                  {dentistDraft.expediente.map((turno, index) => <div className="grid gap-3 rounded-lg border border-border bg-white p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end" key={`${index}-${turno.diaSemana}`}>
+                    <label className="text-sm font-medium">Dia<select className="mt-1 block w-full rounded-lg border border-border px-3 py-2" value={turno.diaSemana} onChange={(event) => setDentistDraft({ ...dentistDraft, expediente: dentistDraft.expediente.map((item, itemIndex) => itemIndex === index ? { ...item, diaSemana: event.target.value } : item) })}>{['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'].map((day, dayIndex) => <option key={day} value={dayIndex}>{day}</option>)}</select></label>
+                    <label className="text-sm font-medium">Início<input className="mt-1 block w-full rounded-lg border border-border px-3 py-2" type="time" required value={turno.inicio} onChange={(event) => setDentistDraft({ ...dentistDraft, expediente: dentistDraft.expediente.map((item, itemIndex) => itemIndex === index ? { ...item, inicio: event.target.value } : item) })} /></label>
+                    <label className="text-sm font-medium">Fim<input className="mt-1 block w-full rounded-lg border border-border px-3 py-2" type="time" required value={turno.fim} onChange={(event) => setDentistDraft({ ...dentistDraft, expediente: dentistDraft.expediente.map((item, itemIndex) => itemIndex === index ? { ...item, fim: event.target.value } : item) })} /></label>
+                    <button className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800" type="button" onClick={() => setDentistDraft({ ...dentistDraft, expediente: dentistDraft.expediente.filter((_, itemIndex) => itemIndex !== index) })}>Remover</button>
+                  </div>)}
+                  {dentistDraft.expediente.length === 0 && <p className="text-sm text-ink-muted">Nenhum turno configurado.</p>}
+                </div>
+                <div className="flex gap-2"><button className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" type="submit" disabled={dentistSaving}>{dentistSaving ? 'Salvando…' : 'Salvar dentista'}</button><button className="rounded-lg border border-border px-4 py-2 text-sm font-semibold" type="button" disabled={dentistSaving} onClick={() => setDentistDraft(null)}>Cancelar</button></div>
+              </form>}
+            </section>
+          ) : view === 'procedimentos' ? (
             <section className="mt-6 space-y-4" aria-live="polite" aria-busy={proceduresLoading}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-xl font-semibold">Procedimentos cadastrados</h2>

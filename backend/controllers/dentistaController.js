@@ -22,6 +22,17 @@ export const obterDentista = asyncHandler(async (req, res) => {
   res.status(200).json(dentista);
 });
 
+export const obterDentistaAtivo = asyncHandler(async (req, res) => {
+  const dentista = await Dentista.findOne({ _id: req.params.id, ativo: true });
+  if (!dentista) {
+    const error = new Error('Dentista não encontrado.');
+    error.statusCode = 404;
+    throw error;
+  }
+
+  res.status(200).json(dentista);
+});
+
 export const criarDentista = asyncHandler(async (req, res) => {
   const dentista = await Dentista.create(req.body);
   res.status(201).json(dentista);
