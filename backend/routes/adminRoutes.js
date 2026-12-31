@@ -82,11 +82,11 @@ function validarLogin(req, _res, next) {
 
 function criarLoginLimiter() {
   return rateLimit({
-    windowMs: 15 * 60 * 1000,
+    windowMs: 5 * 60 * 1000,
     limit: 5,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    message: { message: 'Muitas tentativas de login. Tente novamente em 15 minutos.' },
+    message: { message: 'Limite de tentativas de login atingido. Aguarde o término da janela de 5 minutos para tentar novamente.' },
     store: new MongoOrMemoryRateLimitStore('admin-login'),
   });
 }

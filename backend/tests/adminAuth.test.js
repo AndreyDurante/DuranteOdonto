@@ -138,15 +138,25 @@ test('token expirado responde 401', async () => {
   });
 });
 
-test('excesso de tentativas de login responde 429', async () => {
+test('login limita cinco tentativas por janela, publica o reset e libera após expirar', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'] });
   await comServidor(async (baseUrl) => {
     for (let tentativa = 1; tentativa <= 5; tentativa += 1) {
       const response = await login(baseUrl, emailAdmin, 'senha errada');
       assert.equal(response.status, 401);
+      assert.match(response.headers.get('ratelimit-policy'), /"5-in-5min"; q=5; w=300/);
     }
 
     const bloqueada = await login(baseUrl, emailAdmin, 'senha errada');
     assert.equal(bloqueada.status, 429);
+    assert.match((await bloqueada.json()).message, /janela de 5 minutos/);
+    assert.match(bloqueada.headers.get('ratelimit'), /"5-in-5min"; r=0; t=\d+/);
+    assert.match(bloqueada.headers.get('ratelimit-policy'), /"5-in-5min"; q=5; w=300/);
+
+    context.mock.timers.setTime(Date.now() + 5 * 60 * 1000);
+    const liberada = await login(baseUrl, emailAdmin, 'senha errada');
+    assert.equal(liberada.status, 401);
+    assert.match(liberada.headers.get('ratelimit'), /"5-in-5min"; r=4; t=\d+/);
   });
 });
 
