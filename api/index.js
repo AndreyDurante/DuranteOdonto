@@ -13,5 +13,10 @@ export default async function handler(req, res) {
       console.error('Erro no MongoDB:', error.name, error.message);
     }
   }
+  const url = new URL(req.url, 'http://localhost');
+  url.searchParams.delete('path');
+  req.url = url.pathname + url.search;
+  delete req.query;
+
   return app(req, res);
 }
