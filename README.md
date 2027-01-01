@@ -1,111 +1,81 @@
-# Durante Odonto
+Durante Odonto
 
-Sistema web para uma clínica odontológica real, pensado para apoiar a apresentação dos serviços, o relacionamento com pacientes e a organização dos atendimentos. A aplicação reúne um site institucional responsivo, catálogo de procedimentos, apresentação da equipe, formulário de agendamento e uma API para administração da agenda.
+Acesse: https://durante-odonto.vercel.app/
 
-O projeto utiliza SDD (Spec-Driven Development, ou desenvolvimento orientado a especificações). As regras de negócio, os fluxos e as decisões do produto são registrados como referência para o desenvolvimento e a validação das funcionalidades.
+Sistema web para uma clínica odontológica fictícia: site institucional, solicitação de agendamento e painel administrativo da agenda. É um projeto de estudo.
 
-## Funcionalidades
+Objetivos
+Praticar um fluxo completo, do formulário ao banco de dados.
+Resolver disponibilidade de horários sem reserva duplicada.
+Experimentar desenvolvimento orientado a especificações (SDD) com mais de uma IA no mesmo workspace, usando o Orca.
+Funcionalidades
+Site responsivo com procedimentos e equipe.
+Solicitação de agendamento com procedimento, data, horário e dentista opcional.
+Painel para aprovar ou recusar solicitações, trocar o dentista e gerenciar dentistas e procedimentos.
+Área administrativa (/admin)
 
-- Página institucional responsiva da clínica;
-- catálogo de procedimentos e informações da equipe;
-- solicitação de agendamentos com procedimento, dentista, data e horário;
-- cálculo de disponibilidade considerando duração, expediente e bloqueios;
-- painel administrativo protegido por autenticação;
-- gerenciamento de procedimentos, dentistas, agendamentos e bloqueios de agenda;
-- API com validação de entrada, CORS, rate limiting, logs e health checks;
-- persistência em MongoDB.
+Área restrita para a clínica organizar os atendimentos: ver a agenda por data e dentista, aprovar ou recusar solicitações pendentes, trocar o dentista atribuído e gerenciar dentistas (com expediente semanal) e procedimentos. O bloqueio de horários já existe na API, ainda sem tela no painel.
 
-## Tecnologias
+Autenticação: o acesso é feito com e-mail e senha de um único administrador. A senha é guardada apenas como hash bcrypt. Após o login, a API cria um token JWT válido por 8 horas, enviado em cookie HttpOnly e SameSite=Strict (e Secure em produção). As demais rotas administrativas exigem esse cookie, e o login aceita até 5 tentativas a cada 5 minutos.
 
-- React 19 e Vite;
-- Node.js e Express 5;
-- MongoDB com Mongoose;
-- Tailwind CSS;
-- JWT em cookie `HttpOnly` para a área administrativa;
-- Node.js Test Runner para os testes do backend.
+Acesso de demonstração
 
-## Pré-requisitos
+Entre em https://durante-odonto.vercel.app/admin com:
 
-- Node.js 20 ou superior;
-- npm;
-- MongoDB local ou uma instância acessível por uma URI do MongoDB.
+E-mail: admin@example.com
+Senha: duranteodonto2026
 
-## Inicialização
+O ambiente é público e compartilhado: os dados podem ser alterados por qualquer visitante. A clínica é fictícia, então não informe dados pessoais reais no formulário.
 
-Na raiz do projeto, instale as dependências:
+Tecnologias
+Camada	Ferramentas
+Front-end	React 19, Vite, Tailwind CSS, React Router
+Back-end	Node.js, Express 5
+Banco de dados	MongoDB, Mongoose
+Segurança	JWT, bcrypt, Helmet, CORS, rate limiting
+Logs, testes e deploy	Pino, Node.js Test Runner, Vercel
+Decisões
+Aprovação manual: toda solicitação começa como pendente e já segura o horário.
+Índice único contra reserva dupla: cada agendamento ocupa blocos de 30 minutos, e o índice em dentistaId + slots faz o próprio banco barrar conflitos, mesmo com requisições simultâneas.
+Transições de status controladas: pendente pode virar aprovado, recusado ou cancelado; aprovado pode virar cancelado ou concluido.
+Dentista opcional: sem preferência, o back-end atribui um profissional livre.
+Duração copiada no agendamento: mudar o catálogo não altera o que já foi marcado.
+Sessão em cookie HttpOnly: o token não fica acessível ao JavaScript da página.
+Desenvolvimento com Orca
 
-```bash
+O projeto foi desenvolvido com orquestração de agentes de IA no Orca, em um mesmo workspace. Cada agente tinha um papel:
+
+Agente	Papel
+Orquestrador	recebe o objetivo e delega as tarefas
+Programador	escreve o código
+Revisor	revisa o que foi escrito
+Pesquisador	busca informações para apoiar as decisões
+
+Os arquivos de contexto registram as regras e decisões do produto, para que os agentes não dependam do histórico de uma conversa.
+
+Como executar
+
+Requisitos: Node.js 20+ (confira a versão exigida pelo Vite), npm e MongoDB.
+
+bash
 npm install
-```
+cp .env.example backend/.env   # no Windows: copy .env.example backend\.env
+npm run admin:hash             # gera o hash da senha do administrador
 
-Crie o arquivo de ambiente do backend a partir do exemplo:
+Em backend/.env, configure MONGODB_URI, JWT_SECRET (32+ caracteres), ADMIN_EMAIL e ADMIN_PASSWORD_HASH. Depois, em dois terminais:
 
-```bash
-copy .env.example backend\.env
-```
+bash
+npm run server:dev   # API em http://localhost:3000
+npm run dev          # site em http://localhost:5173
 
-No macOS/Linux, use:
+Outros comandos: npm run build, npm run lint e npm run test:backend.
 
-```bash
-cp .env.example backend/.env
-```
-
-Edite `backend/.env` e configure, no mínimo, `MONGODB_URI`, `JWT_SECRET`, `ADMIN_EMAIL` e `ADMIN_PASSWORD_HASH`. O `JWT_SECRET` deve ser uma chave aleatória com pelo menos 32 caracteres.
-
-Para gerar o hash bcrypt da senha do administrador, execute:
-
-```bash
-npm run admin:hash
-```
-
-Com o MongoDB disponível, inicie a API em um terminal:
-
-```bash
-npm run server:dev
-```
-
-Em outro terminal, inicie o frontend:
-
-```bash
-npm run dev
-```
-
-Acesse o site em `http://localhost:5173`. A API estará disponível em `http://localhost:3000`.
-
-Para executar a API sem o modo de observação, use `npm run server`.
-
-## Scripts disponíveis
-
-| Comando | Descrição |
-| --- | --- |
-| `npm run dev` | inicia o frontend Vite em modo de desenvolvimento |
-| `npm run server:dev` | inicia a API com reinicialização automática |
-| `npm run server` | inicia a API normalmente |
-| `npm run build` | gera o build de produção do frontend |
-| `npm run preview` | serve localmente o build do frontend |
-| `npm run lint` | verifica o código com ESLint |
-| `npm run test:backend` | executa os testes da API |
-| `npm run admin:hash` | gera um hash bcrypt para a senha administrativa |
-
-## API
-
-A documentação das rotas, regras de negócio, autenticação e formatos de resposta está em [`docAPI.md`](docAPI.md).
-
-Health checks principais:
-
-```text
-GET http://localhost:3000/api/health
-GET http://localhost:3000/api/health/ready
-```
-
-## Estrutura principal
-
-```text
-src/       frontend React e componentes da interface
-backend/   API Express, modelos MongoDB, regras e testes
-docAPI.md  documentação técnica da API
-```
-
-## Segurança
-
-Não versione `backend/.env` nem qualquer credencial real. Use `.env.example` apenas como referência e mantenha os valores de produção em um gerenciador seguro de segredos.
+API
+Rota	Acesso
+GET /api/procedimentos, GET /api/dentistas	público
+GET /api/agendamentos/disponiveis, POST /api/agendamentos	público
+/admin/login	público
+/admin/procedimentos, /admin/dentistas, /admin/agendamentos, /admin/bloqueios	administrador
+GET /api/health, GET /api/health/ready	monitoramento
+Próximos passos
+Integração com a API do WhatsApp para avisar o paciente sobre mudanças de status.
